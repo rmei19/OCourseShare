@@ -666,14 +666,34 @@ parseTicket=parseTicketV86;
    comptées comme dépenses supplémentaires. Le prix explicite de chaque
    ligne payante est conservé et NET À PAYER devient le total prioritaire. */
 function v87EuroValue(line){
- let x=String(line);
+ let x=String(line).replace(/[Oo]/g,"0");
+ // Explicit euro formats, including OCR variants such as "2€00", "2 € 00".
  let m=x.match(/(\d{1,4})\s*[€£]\s*(\d{2})\b/i);
  if(m)return +m[1]+(+m[2])/100;
- m=x.match(/(\d{1,4})[,.](\d{2})\s*(?:€|EUR)\b/i);
- if(m)return +m[1]+(+m[2])/100;
+ m=x.match(/(\d{1,4})[,.](\d{2})\s*(?:€|EUR)?\b/i);
+ if(m && (/[€]|EUR/i.test(m[0]) || /[,.]/.test(m[0])))return +m[1]+(+m[2])/100;
  m=x.match(/(\d{1,4})\s*(?:€|EUR)\s*(\d{2})\b/i);
  if(m)return +m[1]+(+m[2])/100;
  return null;
+}
+function v87RestaurantCategory(name){
+ const x=norm(name);
+ const rules=[
+  ["Service/Extras",["service","servir","couvert","pain","propina","pourboire","terrasse"]],
+  ["Café/Digestif",["cafe","café","capuchino","cappuccino","decafe","thé","the","infusion","digestif","digestivo","chupito","carajillo"]],
+  ["Desserts",["dessert","postre","pavlova","glace","helado","tarte","tarta","flan","tiramisu","mousse","brownie","fruta","fruit"]],
+  ["Boissons",["eau","agua","boisson","refresco","zumo","jus","cola","fanta","sprite","tonica","tonic","batido","limonade","limonada","horchata"]],
+  ["Alcool",["morgon","chardonnay","viogn","viognier","viogner","vin","vino","biere","bière","cerveza","cava","champagne","gin","mojito","sangria","whisky","rhum","ron","vodka","cubata","tinto","blanc","blanco","rosé","rosado","clara"]],
+  ["Entrées",["pate croute","pâté croûte","pate","pâté","terrine","entrée","entrante","ensalada","salade","soupe","sopa","gazpacho","croquette","tapa","tosta","pincho","jambon","jamon","fromage","queso","olive","aceituna"]],
+  ["Plats",["tartare","boeuf","bœuf","saumon","saumun","ravioli","raviole","epinard","épinard","ricotta","viande","carne","poisson","pescado","poulet","pollo","pate","pasta","pizza","burger","hamburger","menu","plat","paella","arroz","calamar","gamba","patate","huevo"]]
+ ];
+ for(const [cat,words] of rules){
+   for(const w of words){
+     const k=norm(w);
+     if(k && (k.includes(" ") ? x.includes(k) : new RegExp("\\b"+k.replace(/[.*+?^${}()|[\\]\\]/g,"\\\\$&")+"\\b","i").test(x))) return cat;
+   }
+ }
+ return "Autres";
 }
 function v87RestaurantTotal(lines){
  let best=null;
@@ -697,19 +717,42 @@ function parseRestaurantV87(text){
    let line=lines[i];
    if(!/^\s*\d{1,2}\s+/.test(line))continue;
    if(/(?:serveur|table|couvert|duplicata|qte|produit|prix|total|tva|net\s*(?:a|à)\s*payer)/i.test(line))continue;
-   // A trailing "Menu" means this is an included component, not another charge.
-   if(/\bmenu\s*$/i.test(line))continue;
-   let m=line.match(/^\s*(\d{1,2})\s+(.+?)\s+((?:\d{1,4}\s*[€£]\s*\d{2})|(?:\d{1,4}[,.]\d{2}\s*(?:€|EUR)?))\s*$/i);
+
+   let m=line.match(/^\s*(\d{1,2})\s+(.+?)\s*$/);
    if(!m)continue;
-   let qty=+m[1], name=m[2].trim(), price=v87EuroValue(m[3]);
-   if(!price||!name||badName(name))continue;
-   name=applyLearnedCorrection(name);
-   out.push({id:idSeq++,name,qty,price,
-     cat:applyLearnedCategory(name)||category(name),done:false,person:null,_v87:true});
+   let qty=+m[1], rest=m[2].trim();
+   if(!rest||badName(rest))continue;
+
+   const included=/\bmenu\s*$/i.test(rest);
+   if(included) rest=rest.replace(/\s*\bmenu\s*$/i,"").trim();
+
+   let price=v87EuroValue(rest);
+   // Remove a clearly detected price from the product name.
+   let priceMatch=rest.match(/\d{1,4}\s*[€£]\s*\d{2}|\d{1,4}[,.]\d{2}\s*(?:€|EUR)?\b/i);
+   if(priceMatch) rest=rest.slice(0,priceMatch.index).replace(/[|:;\-]+\s*$/,"").trim();
+
+   // Keep uncertain lines instead of silently dropping them.
+   // Included "Menu" components have no extra charge; uncertain standalone
+   // prices are shown at 0 € and flagged for verification.
+   if(!rest||badName(rest))continue;
+   let name=applyLearnedCorrection(rest);
+   let learned=applyLearnedCategory(name);
+   out.push({
+     id:idSeq++,name,qty,
+     price:price==null?0:price,
+     cat:learned||v87RestaurantCategory(name),
+     done:false,person:null,_v87:true,
+     _included:included,
+     _priceUnknown:price==null&&!included
+   });
  }
  let sum=out.reduce((a,i)=>a+i.qty*i.price,0);
  let total=rt?.v??null, delta=total==null?null:Math.abs(sum-total);
- return {out,total,delta,warnings:delta!=null&&delta>.06?[`Somme ${sum.toFixed(2)} € ≠ total ${total.toFixed(2)} €`]:[],itemCount:out.length};
+ let unknown=out.filter(i=>i._priceUnknown).length;
+ let warnings=[];
+ if(delta!=null&&delta>.06)warnings.push(`Somme des prix certains ${sum.toFixed(2)} € ≠ total ${total.toFixed(2)} €`);
+ if(unknown)warnings.push(`${unknown} article(s) avec prix OCR incertain — à vérifier`);
+ return {out,total,delta,warnings,itemCount:out.length};
 }
 
 function v88OcrQuality(text){
@@ -868,6 +911,9 @@ function renderList(){
   arr.forEach(i=>{
    let row=document.createElement("div");row.className="item";
    let rightBtn=`<button class="del" title="Supprimer cet article" aria-label="Supprimer">✕</button>`;
+   let receiptFlag=i._included
+     ? `<span class="small" style="margin-left:6px">🍽️ inclus dans le menu</span>`
+     : (i._priceUnknown ? `<span class="small" style="margin-left:6px">⚠️ prix à vérifier</span>` : "");
    let personChips="";
    if(people.length){
     let allSel=people.length>0&&people.every(p=>(i.persons||[]).includes(p));
@@ -879,7 +925,7 @@ function renderList(){
    let catNames=[...new Set([...Object.keys(cats),...customCats,"Autres"])];
    let catOpts=catNames.map(c=>`<option value="${esc(c)}" ${i.cat===c?"selected":""}>${esc(c)}</option>`).join("")+`<option value="__new__">+ Nouvelle catégorie…</option>`;
    let catSel=`<select class="cat-sel">${catOpts}</select>`;
-   row.innerHTML=`<input type="checkbox" ${i.done?"checked":""}><input class="name" type="text" value="${esc(i.name)}">${rightBtn}<div class="price-line"><span class="price-label">Qté</span><input class="qty" type="number" min="0.001" step="any" value="${i.qty}"><span class="price-label">PU €</span><input class="price" type="number" min="0" step=".01" value="${i.price?i.price.toFixed(2):""}" placeholder="€"><span class="line-total">${eur((i.qty||0)*(i.price||0))}</span></div>${catSel}${personChips}`;
+   row.innerHTML=`<input type="checkbox" ${i.done?"checked":""}><input class="name" type="text" value="${esc(i.name)}">${rightBtn}${receiptFlag}<div class="price-line"><span class="price-label">Qté</span><input class="qty" type="number" min="0.001" step="any" value="${i.qty}"><span class="price-label">PU €</span><input class="price" type="number" min="0" step=".01" value="${i.price?i.price.toFixed(2):""}" placeholder="€"><span class="line-total">${eur((i.qty||0)*(i.price||0))}</span></div>${catSel}${personChips}`;
    let [cb,nameEl,q,p]=row.querySelectorAll("input[type=checkbox],input.name,input.qty,input.price");
    cb.onchange=()=>{i.done=cb.checked;save();render()};
    nameEl.onchange=()=>{let v=nameEl.value.trim();if(v){rememberCorrection(i.name,v);i.name=v}save();render()};
@@ -984,7 +1030,7 @@ function importData(file){
    let data=JSON.parse(reader.result);
    if(!data||!Array.isArray(data.items))throw new Error("Fichier invalide (pas de liste d'articles).");
    if(items.length&&!confirm("Remplacer la liste actuelle par celle du fichier importé ?"))return;
-   items=data.items.map(i=>({id:idSeq++,name:i.name||"?",qty:+i.qty||1,price:+i.price||0,cat:i.cat||"Autres",done:!!i.done,persons:Array.isArray(i.persons)?i.persons:[]}));
+   items=data.items.map(i=>({id:idSeq++,name:i.name||"?",qty:+i.qty||1,price:+i.price||0,cat:i.cat||"Autres",done:!!i.done,persons:Array.isArray(i.persons)?i.persons:[],_v87:!!i._v87,_included:!!i._included,_priceUnknown:!!i._priceUnknown}));
    people=Array.isArray(data.people)?data.people:[];
    payer=data.payer||null;
    customCats=Array.isArray(data.customCats)?data.customCats:[];
