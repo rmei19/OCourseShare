@@ -623,7 +623,85 @@ function v86Headerish(line){
  if(!/\d/.test(line)&&/^(?:bieres?|biscuits?|cafe|cereales|chocolats?|confitures?|fromage|laits?|legumes?|oeufs?|parfumerie|produits|riz|sucres?|chips|jus|vins?|viennoiserie|saucisson)/i.test(x))return true;
  return false;
 }
+
+// V9.2 — tickets de caisse où chaque article porte son montant sur la ligne
+// et où la pesée/prix au kg est imprimée juste en dessous.
+function v92ReceiptMoney(line){
+ const x=String(line).replace(/[€£]/g," € ");
+ // Montant explicite en fin de ligne. Accepte une décimale OCR anormale
+ // (ex. 3,096) uniquement pour pouvoir la confronter à la pesée.
+ const m=x.match(/(\d{1,4}[,.]\d{2,3})\s*(?:€|EUR)\s*$/i);
+ if(!m)return null;
+ const raw=m[1].replace(",",".");
+ const n=Number(raw);
+ return Number.isFinite(n)?{value:n,raw:m[1],decimals:(raw.split(".")[1]||"").length}:null;
+}
+function v92Weight(line){
+ const x=String(line).replace(/[€£]/g," € ");
+ const kg=x.match(/(\d+[,.]\d+)\s*kg/i);
+ const rate=x.match(/(\d+[,.]\d+)\s*(?:€\s*)?\/\s*kg/i);
+ if(!kg||!rate)return null;
+ const qty=Number(kg[1].replace(",","."));
+ const unit=Number(rate[1].replace(",","."));
+ if(!(qty>0&&unit>0))return null;
+ return {qty,unit,amount:Math.round(qty*unit*100)/100};
+}
+function v92ReceiptProductName(line){
+ let x=String(line).replace(/\s+/g," ").trim();
+ // Enlève le montant en fin de ligne, sans consommer le nom.
+ x=x.replace(/\s+\d{1,4}[,.]\d{2,3}\s*(?:€|EUR)\s*$/i,"").trim();
+ x=x.replace(/[|:;]+$/,"").trim();
+ return x;
+}
+function parseTicketV92Receipt(text){
+ const lines=text.split(/\n/).map(l=>l.replace(/\s+/g," ").trim()).filter(Boolean);
+ const ti=v83TotalInfo(lines), total=ti.c[0]?.v??null;
+ const out=[];
+ for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   const amount=v92ReceiptMoney(line);
+   if(!amount)continue;
+   // Les lignes d'articles de ce format sont majoritairement des libellés
+   // alphabétiques en capitales suivis d'un montant.
+   if(/\b(?:total|carte|duplicata|tva|servi(?:e)? par|nom du produit|montant)\b/i.test(line))continue;
+   const name=v92ReceiptProductName(line);
+   if(!/[A-Za-zÀ-ÿ]{2}/.test(name)||badName(name))continue;
+   // Ligne de pesée immédiatement associée à cet article.
+   let weight=null;
+   for(let j=i+1;j<=Math.min(i+2,lines.length-1);j++){
+     if(v92ReceiptMoney(lines[j]))break;
+     const candidate=v92Weight(lines[j]);
+     if(candidate){weight=candidate;break;}
+     if(/\b(?:total|carte)\b/i.test(lines[j]))break;
+   }
+   let price=amount.value, priceWasComputed=false;
+   // Si le montant OCR a 3 décimales, ou contredit nettement la pesée,
+   // on privilégie le montant arrondi issu de poids × €/kg.
+   if(weight && (amount.decimals!==2 || Math.abs(price-weight.amount)>0.06)){
+     price=weight.amount; priceWasComputed=true;
+   }
+   const corrected=applyLearnedCorrection(name);
+   out.push({
+     id:idSeq++,name:corrected,qty:1,price:+price.toFixed(2),
+     cat:applyLearnedCategory(corrected)||category(corrected),
+     done:false,person:null,_v92Receipt:true,
+     _weight:weight?weight.qty:null,
+     _unitPrice:weight?weight.unit:null,
+     _computedAmount:priceWasComputed
+   });
+ }
+ // Ce parseur ne prend la main que s'il a reconnu une série cohérente
+ // d'articles et un total de ticket.
+ if(out.length<5 || total==null)return null;
+ const sum=out.reduce((a,i)=>a+i.price,0);
+ return {out,total,delta:Math.abs(sum-total),warnings:Math.abs(sum-total)>.06?
+   [`Somme des montants reconnus ${sum.toFixed(2)} € ≠ total ticket ${total.toFixed(2)} €`]:[],
+   itemCount:out.length};
+}
+
 function parseTicketV86(text){
+ const receiptV92=parseTicketV92Receipt(text);
+ if(receiptV92)return receiptV92;
  let lines=text.split(/\n/).map(l=>l.replace(/\s+/g," ").trim()).filter(Boolean);
  let ti=v83TotalInfo(lines), total=ti.c[0]?.v??null, out=[], used=new Set();
 
@@ -914,6 +992,9 @@ function renderList(){
    let receiptFlag=i._included
      ? `<span class="small" style="margin-left:6px">🍽️ inclus dans le menu</span>`
      : (i._priceUnknown ? `<span class="small" style="margin-left:6px">⚠️ prix à vérifier</span>` : "");
+   if(i._v92Receipt && i._weight!=null){
+     receiptFlag+=`<span class="small" style="margin-left:6px">${i._weight.toLocaleString("fr-FR")} kg · ${i._unitPrice.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})} €/kg${i._computedAmount?" · montant recalculé":""}</span>`;
+   }
    let personChips="";
    if(people.length){
     let allSel=people.length>0&&people.every(p=>(i.persons||[]).includes(p));
