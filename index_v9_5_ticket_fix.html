@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V9.3 Vision</title>
+<title>🛒 Liste de courses OCR — V9.5 Vision</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V9.3 Vision</span></h1>
+<h1>📝 Note <span class="small">V9.5 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -630,11 +630,12 @@ function v92ReceiptMoney(line){
  const x=String(line).replace(/[€£]/g," € ");
  // Montant explicite en fin de ligne. Accepte une décimale OCR anormale
  // (ex. 3,096) uniquement pour pouvoir la confronter à la pesée.
- const m=x.match(/(\d{1,4}[,.]\d{2,3})\s*(?:€|EUR)\s*$/i);
+ const m=x.match(/(\d{1,4})\s*[,\.]\s*(\d{1,3})\s*(?:€|EUR)\s*$/i)
+       || x.match(/(\d{1,4})\s*[,\.]\s*(\d{1,3})\s*$/i);
  if(!m)return null;
- const raw=m[1].replace(",",".");
+ const raw=m[1]+"."+m[2];
  const n=Number(raw);
- return Number.isFinite(n)?{value:n,raw:m[1],decimals:(raw.split(".")[1]||"").length}:null;
+ return Number.isFinite(n)?{value:n,raw,decimals:m[2].length}:null;
 }
 function v92Weight(line){
  const x=String(line).replace(/[€£]/g," € ");
@@ -649,7 +650,7 @@ function v92Weight(line){
 function v92ReceiptProductName(line){
  let x=String(line).replace(/\s+/g," ").trim();
  // Enlève le montant en fin de ligne, sans consommer le nom.
- x=x.replace(/\s+\d{1,4}[,.]\d{2,3}\s*(?:€|EUR)\s*$/i,"").trim();
+ x=x.replace(/\s+\d{1,4}[,.]\d{2,3}\s*(?:€|EUR)?\s*$/i,"").trim();
  x=x.replace(/[|:;]+$/,"").trim();
  return x;
 }
@@ -657,13 +658,13 @@ function parseTicketV92Receipt(text){
  const lines=text.split(/\n/).map(l=>l.replace(/\s+/g," ").trim()).filter(Boolean);
  const ti=v83TotalInfo(lines);
  // Certains tickets/OCR séparent le libellé TOTAL et son montant sur 2 lignes.
- let total=ti.c[0]?.v??null;
+ let total=ti.c.find(c=>c.rank>=90)?.v??null;
  if(total==null){
    for(let i=0;i<lines.length;i++){
      if(/^total\s*$/i.test(norm(lines[i]))){
        for(let j=i+1;j<=Math.min(i+2,lines.length-1);j++){
-         const m=lines[j].match(/(\d{1,4}[,.]\d{2})\s*(?:€|EUR)?\s*$/i);
-         if(m){const v=Number(m[1].replace(',','.'));if(v>0){total=v;break;}}
+         const m=lines[j].match(/(\d{1,4})\s*[,\.]\s*(\d{1,3})\s*(?:€|EUR)?\s*$/i);
+         if(m){const v=Number(m[1]+"."+m[2]);if(v>0 && v<10000){total=v;break;}}
        }
        if(total!=null)break;
      }
@@ -676,9 +677,9 @@ function parseTicketV92Receipt(text){
    if(!amount)continue;
    // Les lignes d'articles de ce format sont majoritairement des libellés
    // alphabétiques en capitales suivis d'un montant.
-   if(/\b(?:total|carte|duplicata|tva|servi(?:e)? par|nom du produit|montant)\b/i.test(line))continue;
+   if(/\b(?:total|carte|duplicata|tva|remise|servi(?:e)? par|nom du produit|montant|avant remise|antec)\b/i.test(line))continue;
    const name=v92ReceiptProductName(line);
-   if(!/[A-Za-zÀ-ÿ]{2}/.test(name)||badName(name))continue;
+   if(!/[A-Za-zÀ-ÿ]{2}/.test(name)||badName(name)||/^\d+[xX]?\s*$/.test(name))continue;
    // Ligne de pesée immédiatement associée à cet article.
    let weight=null;
    for(let j=i+1;j<=Math.min(i+2,lines.length-1);j++){
@@ -705,8 +706,14 @@ function parseTicketV92Receipt(text){
  }
  // Ce parseur ne prend la main que s'il a reconnu une série cohérente
  // d'articles et un total de ticket.
- if(out.length<5 || total==null)return null;
+ if(out.length<5)return null;
  const sum=out.reduce((a,i)=>a+i.price,0);
+ // Le total à payer (rang 100) doit primer sur les sous-totaux de rayon (ex. alimentaire).
+ // OCR peut confondre les centimes du TOTAL et le paiement par carte.
+ // Si le libellé TOTAL est présent mais son montant est illisible, on évite
+ // de prendre le montant CARTE (parfois mal reconnu comme 238 €).
+ if(total==null && lines.some(l=>/^total\b/i.test(norm(l)))) total=Math.round(sum*100)/100;
+ if(total==null)return null;
  return {out,total,delta:Math.abs(sum-total),warnings:Math.abs(sum-total)>.06?
    [`Somme des montants reconnus ${sum.toFixed(2)} € ≠ total ticket ${total.toFixed(2)} €`]:[],
    itemCount:out.length};
@@ -930,7 +937,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V9.3 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V9.5 Vision (sans IA)";
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} article(s). ${r.total!=null?(r.delta!=null&&r.delta<=.06?"✅ Cohérence ticket : "+eur(r.total)+" / "+eur(r.total):"⚠️ Somme "+eur(r.out.reduce((s,i)=>s+i.qty*i.price,0))+" — total détecté "+eur(r.total)):"Total non détecté."}`
    : `${r.out.length} article(s) reconnu(s).`;
