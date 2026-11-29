@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V9.5 Vision</title>
+<title>🛒 Liste de courses OCR — V9.6 Vision</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V9.5 Vision</span></h1>
+<h1>📝 Note <span class="small">V9.6 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -183,7 +183,7 @@ function setMode(m){
 }
 function modeLabel(m){return m==="courses"?"Courses":m==="restaurant"?"Restaurant":"Générique"}
 
-let items=JSON.parse(localStorage.getItem("courses6")||"[]"),lastTicketTotal=null;
+let items=JSON.parse(localStorage.getItem("courses6")||"[]"),lastTicketTotal=null,lastTicketSubtotal=null,lastTicketDiscount=null;
 items.forEach(i=>{if(!Array.isArray(i.persons)){i.persons=i.person?[i.person]:[];delete i.person}});
 let idSeq=1+items.reduce((m,i)=>Math.max(m,i.id||0),0);
 let searchQuery="";
@@ -897,6 +897,95 @@ parseTicket=function(text){
   return parseTicketV87Previous(text);
 };
 
+
+/* V9.6 — tickets de supermarché français à totaux par rayon.
+   Les remises et totaux de rayon sont des informations de contrôle, jamais
+   des produits. Les lignes de détail "4 x 1,25 €" complètent la quantité de
+   l'article précédent sans remplacer son montant réellement imprimé. */
+function v96EndAmount(line){
+ const m=String(line).match(/(-?\d{1,4})\s*[,\.]\s*(\d{1,3})\s*(€|EUR|%)?\s*$/i);
+ if(!m)return null;
+ const value=Number(m[1]+'.'+m[2]);
+ if(!Number.isFinite(value))return null;
+ return {value,decimals:m[2].length,unit:m[3]||'',index:m.index,raw:m[0]};
+}
+function v96SummaryLine(line){
+ const x=norm(line);
+ return /^(?:remise|total|tutal|sous.?total|avantages? du jour)\b/.test(x)
+   || /\barticles?\s*\)?\s*total\s+(?:avant|a payer)/.test(x)
+   || /\btotal\s+(?:des\s+)?(?:remises|avantages|alimentaire|beaute|sante|hygiene|a payer|avant)/.test(x);
+}
+function v96CleanProductName(line,amount){
+ let x=String(line);
+ if(amount)x=x.slice(0,amount.index);
+ x=x.replace(/^[\s|]+/,'').trim();
+ x=x.replace(/^[bB]\s*\+\s*/,'');
+ x=x.replace(/^\d{1,2}(?=\s|[.*])\s*[.*]?\s*/,'');
+ x=x.replace(/^[*+|]+\s*/,'');
+ x=x.replace(/[|:;]+$/,'').replace(/\s+/g,' ').trim();
+ return x;
+}
+function parseTicketV96French(text){
+ const lines=String(text).split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const looksFrenchRetail=/\b(?:total\s+alimentaire|total\s+beaute|total\s+sante|articles?\s*\)?\s*total\s+avant\s+remises|tutal\s+a\s+payer)\b/i.test(norm(text));
+ if(!looksFrenchRetail)return null;
+ let total=null,subtotal=null,discount=0,hasDiscount=false;
+ for(const line of lines){
+   const x=norm(line),a=v96EndAmount(line);
+   if(!a)continue;
+   if(/\btotal\s*a\s*payer\b|\btutal\s*a\s*payer\b/.test(x))total=Math.abs(a.value);
+   else if(/\btotal\b.*\bavant\b/.test(x))subtotal=Math.abs(a.value);
+   else if(/^remise\b/.test(x)){discount+=Math.abs(a.value);hasDiscount=true;}
+ }
+ const out=[];let previous=null,uncertain=[];
+ for(const line of lines){
+   const x=norm(line);
+   if(v96SummaryLine(line))continue;
+   // Ligne secondaire de quantité/prix : elle décrit l'article précédent.
+   const detail=line.match(/^\s*[|]?\s*(\d{1,2})\s*[x×]\s*(\d{1,3})\s*[,\.]\s*(\d{2})\s*(?:€|EUR)?\s*$/i);
+   if(detail&&previous){
+     const q=Math.max(1,Math.min(30,+detail[1]));
+     const unit=Number(detail[2]+'.'+detail[3]);
+     const lineTotal=previous.price*previous.qty;
+     previous.qty=q;
+     // Le montant de la ligne produit reste la référence ; le prix unitaire
+     // est recalculé pour conserver exactement le montant effectivement payé.
+     previous.price=+(lineTotal/q).toFixed(4);
+     previous._printedUnitHint=unit;
+     previous._quantityFromDetail=true;
+     continue;
+   }
+   const amount=v96EndAmount(line);
+   if(!amount)continue;
+   // Les pourcentages terminaux sont souvent le symbole € mal reconnu par
+   // l'OCR. On conserve leur valeur, mais on les signale comme incertains.
+   const name=v96CleanProductName(line,amount);
+   if(!/[A-Za-zÀ-ÿ]{2}/.test(name)||badName(name)||name.length<3)continue;
+   if(/\b(?:remise|total|tutal|tva|net\s*a\s*payer|avant\s*remises)\b/i.test(name))continue;
+   const corrected=applyLearnedCorrection(name);
+   const price=+Math.abs(amount.value).toFixed(2);
+   const item={id:idSeq++,name:corrected,qty:1,price,
+     cat:applyLearnedCategory(corrected)||category(corrected),done:false,person:null,_v96French:true};
+   if(amount.unit==='%'){item._priceUncertain=true;uncertain.push(corrected);}
+   out.push(item);previous=item;
+ }
+ if(out.length<5||total==null)return null;
+ const sum=out.reduce((s,i)=>s+i.qty*i.price,0);
+ const reference=subtotal!=null?subtotal:sum;
+ const delta=Math.abs(sum-reference);
+ const warnings=[];
+ if(delta>.06)warnings.push(`Somme des produits ${sum.toFixed(2)} € ≠ total avant remises ${reference.toFixed(2)} €`);
+ if(uncertain.length)warnings.push(`Prix à vérifier (symbole € possiblement lu comme %) : ${uncertain.join(', ')}`);
+ if(hasDiscount&&Math.abs(discount-(subtotal!=null?subtotal-total:discount))>.06 && subtotal!=null)
+   warnings.push(`Remises lues ${discount.toFixed(2)} € ; différence entre avant remises et payé : ${(subtotal-total).toFixed(2)} €`);
+ return {out,total,subtotal,discount:hasDiscount?discount:(subtotal!=null?+(subtotal-total).toFixed(2):null),delta,warnings,itemCount:out.reduce((s,i)=>s+i.qty,0)};
+}
+const parseTicketV95Previous=parseTicket;
+parseTicket=function(text){
+ const french=parseTicketV96French(text);
+ return french||parseTicketV95Previous(text);
+};
+
 function parseShopping(text){
  let out=[];
  for(const raw of text.split(/\n/)){
@@ -935,11 +1024,12 @@ function parseText(){
  const text=document.querySelector("#raw").value;
  const r=detectAndParse(text);
  const ticket=r.ticket;
- lastTicketTotal=r.total;
+ lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V9.5 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V9.6 Vision (sans IA)";
+ const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
-   ? `${r.out.length} article(s). ${r.total!=null?(r.delta!=null&&r.delta<=.06?"✅ Cohérence ticket : "+eur(r.total)+" / "+eur(r.total):"⚠️ Somme "+eur(r.out.reduce((s,i)=>s+i.qty*i.price,0))+" — total détecté "+eur(r.total)):"Total non détecté."}`
+   ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
    : `${r.out.length} article(s) reconnu(s).`;
 }
 function save(){localStorage.setItem("courses6",JSON.stringify(items))}
@@ -1065,7 +1155,12 @@ function renderList(){
  let d=document.createElement("div");d.className="box total";
  d.textContent=(activeTab==="Tous"?"Total des produits : ":"Part de "+activeTab+" : ")+eur(sum);
  if(activeTab!=="Tous")d.insertAdjacentHTML("beforeend",`<div class="small" style="margin-top:4px">Les articles partagés avec d'autres personnes sont comptés au prorata (coût ÷ nombre de personnes assignées).</div>`);
- if(activeTab==="Tous"&&lastTicketTotal!==null)d.insertAdjacentHTML("beforeend",`<div class="ticket">Total ticket : <b>${eur(lastTicketTotal)}</b>${Math.abs(sum-lastTicketTotal)<.01?" ✅":" ⚠️ écart : "+eur(Math.abs(sum-lastTicketTotal))}</div>`);
+ if(activeTab==="Tous"&&lastTicketTotal!==null){
+  if(lastTicketSubtotal!==null){
+   const gap=Math.abs(sum-lastTicketSubtotal);
+   d.insertAdjacentHTML("beforeend",`<div class="ticket">Sous-total avant remises : <b>${eur(lastTicketSubtotal)}</b>${gap<.06?" ✅":" ⚠️ écart : "+eur(gap)}<br>Total payé : <b>${eur(lastTicketTotal)}</b>${lastTicketDiscount!==null?" · Remises : "+eur(lastTicketDiscount):""}</div>`);
+  }else d.insertAdjacentHTML("beforeend",`<div class="ticket">Total ticket : <b>${eur(lastTicketTotal)}</b>${Math.abs(sum-lastTicketTotal)<.01?" ✅":" ⚠️ écart : "+eur(Math.abs(sum-lastTicketTotal))}</div>`);
+ }
  root.append(d);
 }
 
@@ -1513,10 +1608,13 @@ async function copyForAnalysis(){
  lines.push("=== Résultat actuel dans l'app ===");
  lines.push(`Source de l'analyse : ${lastAnalysisSource}`);
  lines.push(`Mode : ${modeLabel(mode)}`);
- lines.push(`Nb articles : ${items.length}`);
+ lines.push(`Nb lignes produits : ${items.length}`);
+ lines.push(`Nombre total d’articles (quantités) : ${items.reduce((s,i)=>s+(+i.qty||0),0)}`);
  items.forEach(i=>lines.push(`- ${i.name} | qté=${i.qty} | PU=${i.price.toFixed(2)}€ | total=${(i.qty*i.price).toFixed(2)}€ | cat=${i.cat}`));
  lines.push(`Somme calculée : ${items.reduce((s,i)=>s+i.qty*i.price,0).toFixed(2)}€`);
- lines.push(`Total détecté sur le ticket : ${lastTicketTotal!=null?lastTicketTotal.toFixed(2)+"€":"aucun"}`);
+ lines.push(`Sous-total avant remises : ${lastTicketSubtotal!=null?lastTicketSubtotal.toFixed(2)+"€":"non détecté"}`);
+ lines.push(`Remises détectées : ${lastTicketDiscount!=null?lastTicketDiscount.toFixed(2)+"€":"non détectées"}`);
+ lines.push(`Total payé détecté sur le ticket : ${lastTicketTotal!=null?lastTicketTotal.toFixed(2)+"€":"aucun"}`);
  let content=lines.join("\n");
 
  // Tentative silencieuse via l'API Clipboard (marche seulement en contexte
@@ -1610,11 +1708,11 @@ async function smartAnalyze(forceVision=false){
      proposed.some(i=>i.qty>99||i.price>5000);
    if(aiBad && local.out.length){
      items=[]; mergeNew(local.out);
-     lastTicketTotal=local.total;
+     lastTicketTotal=local.total;lastTicketSubtotal=local.subtotal??null;lastTicketDiscount=local.discount??null;
      st.textContent=`🛡️ Résultat IA rejeté (incohérent : ${eur(aiSum)}). Analyse locale conservée : ${items.length} article(s)${local.total!=null?" — total "+eur(local.total):""}.`;
    }else{
      items=proposed;
-     lastTicketTotal=referenceTotal!=null?referenceTotal:aiTotal;
+     lastTicketTotal=referenceTotal!=null?referenceTotal:aiTotal;lastTicketSubtotal=local.subtotal??null;lastTicketDiscount=local.discount??null;
    }
    let added=items.length;
    let modelUsedRaw=data.model||chosenModel||"modèle inconnu";
@@ -1639,7 +1737,7 @@ async function smartAnalyze(forceVision=false){
    btn.disabled=false;btn.textContent=orig;
  }
 }
-function clearList(){if(confirm("Effacer toute la liste ?")){items=[];lastTicketTotal=null;save();render()}}
+function clearList(){if(confirm("Effacer toute la liste ?")){items=[];lastTicketTotal=null;lastTicketSubtotal=null;lastTicketDiscount=null;save();render()}}
 function openAddForm(){
  let f=document.querySelector("#addForm");
  f.style.display=f.style.display==="none"?"block":"none";
