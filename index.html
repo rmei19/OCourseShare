@@ -954,7 +954,7 @@ function parseTicketV96French(text){
    const x=normLine[i], a=moneyFromTail(lines[i]);
    if(isPayment(x)){ if(/\b(?:cb|carte|emv|sans contact)\b/.test(x)&&a&&total==null)total=a.value; continue; }
    if(/\b(?:total\s*a\s*payer|tutal\s*a\s*paver|fotal\s*a\s*payer|total\s*a\s*paver)\b/.test(x)){if(a)total=Math.abs(a.value);continue;}
-   if(/\btotal\s*avant\b|\barticles?.*total\s*avant\b/.test(x)){if(a)subtotal=Math.abs(a.value);continue;}
+   if(/\btotal\b.*\bavant\b/.test(x)){if(a)subtotal=Math.abs(a.value);continue;}
    if(isDiscount(x)){if(a){discount+=Math.abs(a.value);hasDiscount=true;}continue;}
    if(isSubtotal(x)||isSummary(x))continue;
  }
@@ -1024,7 +1024,7 @@ function detectAndParse(text){
  const keywordHit=/\b(total|iva|tarjet\w*|cambio|ambio|b\.?\s*imp|club de clientes|espece|espèce|ticket|kg)\b/i.test(text);
  const ticket=keywordHit||priceLineCount>=3;
  const r=ticket?parseTicket(text):parseShopping(text);
- return {out:r.out,total:r.total,ticket,delta:r.delta??null,warnings:r.warnings||[]};
+ return {out:r.out,total:r.total,subtotal:r.subtotal??null,discount:r.discount??null,ticket,delta:r.delta??null,warnings:r.warnings||[]};
 }
 let lastAnalysisSource="Aucune analyse effectuée pour l'instant";
 function parseText(){
@@ -1033,7 +1033,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V9.9 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V10.0 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
