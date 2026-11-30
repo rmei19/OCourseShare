@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V9.9 Vision</span></h1>
+<h1>📝 Note <span class="small">V10.1 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -949,13 +949,22 @@ function parseTicketV96French(text){
  const isPayment=x=>/\b(?:cb|carte|emv|sans contact|paiement|contactless|visa|mastercard|tarjeta|tef)\b/.test(x);
  const isSubtotal=x=>/\btotal\b/.test(x)&&/\b(?:alimentaire|beaute|sante|hygiene)\b/.test(x);
  const isSummary=x=>/\b(?:total|tutal|fotal|sous.?total|avantages? du jour|articles?\s*\)?|avant remises|a payer|payer|remises immediates|beaute|alimentaire|hygiene|sante)\b/.test(x);
- let total=null,subtotal=null,discount=0,hasDiscount=false;
+ let total=null,subtotal=null,discount=0,hasDiscount=false,discountSummary=null,foodDiscount=0,foodSubtotal=null,foodSubtotalLine=-1;
  for(let i=0;i<lines.length;i++){
    const x=normLine[i], a=moneyFromTail(lines[i]);
    if(isPayment(x)){ if(/\b(?:cb|carte|emv|sans contact)\b/.test(x)&&a&&total==null)total=a.value; continue; }
    if(/\b(?:total\s*a\s*payer|tutal\s*a\s*paver|fotal\s*a\s*payer|total\s*a\s*paver)\b/.test(x)){if(a)total=Math.abs(a.value);continue;}
    if(/\btotal\b.*\bavant\b/.test(x)){if(a)subtotal=Math.abs(a.value);continue;}
-   if(isDiscount(x)){if(a){discount+=Math.abs(a.value);hasDiscount=true;}continue;}
+   // Les lignes de récapitulatif des remises répètent les remises détaillées :
+   // elles les remplacent, elles ne s'y ajoutent jamais.
+   if(isDiscount(x)){
+     if(a){
+       if(/\b(?:remises immediates|avantages du jour)\b/.test(x)) discountSummary=Math.abs(a.value);
+       else {discount+=Math.abs(a.value);hasDiscount=true;if(foodSubtotal==null)foodDiscount+=Math.abs(a.value);}
+     }
+     continue;
+   }
+   if(/\btotal\s+alimentaire\b/.test(x)){if(a){foodSubtotal=Math.abs(a.value);foodSubtotalLine=i;}continue;}
    if(isSubtotal(x)||isSummary(x))continue;
  }
  const out=[],uncertain=[];let previous=null;
@@ -974,7 +983,7 @@ function parseTicketV96French(text){
    const corrected=applyLearnedCorrection(name);
    const price=+Math.abs(amount.value).toFixed(2);
    const cat=applyLearnedCategory(corrected)||(/\b(?:navet|kiwi|carotte|poireau|pomme|poire|salade|tomate|courgette|oignon|clementine|cl[eé]mentine)\b/i.test(norm(corrected))?"Fruits & légumes":category(corrected));
-   const item={id:idSeq++,name:corrected,qty:1,price,cat,done:false,person:null,_v96French:true,_lineTotal:price};
+   const item={id:idSeq++,name:corrected,qty:1,price,cat,done:false,person:null,_v96French:true,_lineTotal:price,_sourceLineIndex:i};
    if(amount.uncertain){item._priceUncertain=true;uncertain.push(corrected);}
    out.push(item);previous=item;
  }
@@ -985,7 +994,8 @@ function parseTicketV96French(text){
  if(delta>.06)warnings.push(`Somme des produits ${sum.toFixed(2)} € ≠ total avant remises ${reference.toFixed(2)} €`);
  if(uncertain.length)warnings.push(`Montants OCR à vérifier : ${uncertain.join(', ')}`);
  if(subtotal!=null&&hasDiscount&&Math.abs(discount-(subtotal-total))>.06)warnings.push(`Remises OCR ${discount.toFixed(2)} € ; différence attendue ${(subtotal-total).toFixed(2)} €`);
- return {out,total,subtotal,discount:hasDiscount?discount:(subtotal!=null?+(subtotal-total).toFixed(2):null),delta,warnings,itemCount:out.reduce((s,i)=>s+i.qty,0)};
+ const finalDiscount=discountSummary!=null?discountSummary:(hasDiscount?discount:(subtotal!=null&&total!=null?+(subtotal-total).toFixed(2):null));
+ return {out,total,subtotal,discount:finalDiscount,delta,warnings,itemCount:out.reduce((s,i)=>s+i.qty,0)};
 }
 const parseTicketV95Previous=parseTicket;
 parseTicket=function(text){
