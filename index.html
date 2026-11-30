@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V9.8 Vision</span></h1>
+<h1>📝 Note <span class="small">V9.9 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -933,12 +933,15 @@ function parseTicketV96French(text){
  const looksFrenchRetail=/\b(?:total\s+alimentaire|total\s+beaute|total\s+sante|articles?\s*\)?\s*total\s+avant\s+remises|total\s+a\s+payer|cb\s+emv)\b/i.test(norm(text));
  if(!looksFrenchRetail)return null;
  const moneyFromTail=(line)=>{
-   // Robust OCR amount at end: 2.056, 9,506, 5.166 -> 2.05, 9.50, 5.16;
-   let m=String(line).match(/(-?\d{1,4})\s*[,\.]\s*(\d{2,3})\s*(?:€|EUR|e|%|6)?\s*$/i);
-   if(m){let cents=m[2].slice(0,2);return {value:Number(m[1]+'.'+cents),uncertain:m[2].length===3||/[%6e]$/i.test(m[0]),index:m.index};}
-   // OCR sometimes removes separator: terminal 4237 / 139 interpreted as cents.
-   m=String(line).match(/(\d{3,5})\s*(?:€|EUR|e)?\s*$/i);
-   if(m)return {value:Number(m[1].slice(0,-2)+'.'+m[1].slice(-2)),uncertain:true,index:m.index};
+   // Lit le dernier montant, même si l'OCR a séparé le signe, les centimes ou le symbole €.
+   const raw=String(line).trim();
+   let m=raw.match(/(-)\s*(\d{1,4})\s*[,\.]\s*(\d{2,3})\s*(?:€|EUR|e|%|6)?\s*$/i);
+   if(m)return {value:-Number(m[2]+'.'+m[3].slice(0,2)),uncertain:m[3].length===3||/[ %6e]$/i.test(m[0]),index:m.index};
+   m=raw.match(/(\d{1,4})\s*[,\.]\s*(\d{2,3})\s*(?:€|EUR|e|%|6)?\s*$/i);
+   if(m)return {value:Number(m[1]+'.'+m[2].slice(0,2)),uncertain:m[2].length===3||/[%6e]$/i.test(m[0]),index:m.index};
+   // OCR peut supprimer le séparateur : 4237 => 42,37 ; -021 => -0,21.
+   m=raw.match(/(-)?\s*(\d{3,5})\s*(?:€|EUR|e)?\s*$/i);
+   if(m){const digits=m[2];return {value:(m[1]?-1:1)*Number(digits.slice(0,-2)+'.'+digits.slice(-2)),uncertain:true,index:m.index};}
    return null;
  };
  const normLine=lines.map(norm);
@@ -1030,7 +1033,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V9.8 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V9.9 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
