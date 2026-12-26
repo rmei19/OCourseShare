@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V10.5 Vision</title>
+<title>🛒 Liste de courses OCR — V10.6 Vision</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V10.5 Vision</span></h1>
+<h1>📝 Note <span class="small">V10.6 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -1112,7 +1112,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V10.5 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V10.6 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
@@ -1322,7 +1322,7 @@ function exportA4Summary(){
  function text(t,x,yy,size=30,weight=400,color=ink,align="left"){
   ctx.font=`${weight} ${size}px system-ui, sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(String(t),x,yy);
  }
- function rule(yy){ctx.strokeStyle=line;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(margin,yy);ctx.lineTo(W-margin,yy);ctx.stroke();}
+ function rule(yy){ctx.strokeStyle=line;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(margin,yy);ctx.lineTo(W-margin,yy);ctx.stroke();}
  function section(title){y+=24;text(title,margin,y,31,700);y+=22;rule(y);y+=30;}
  function wrap(str,maxWidth,size=24,weight=400){ctx.font=`${weight} ${size}px system-ui, sans-serif`;let words=String(str).split(/\s+/),rows=[],row="";for(const w of words){const test=row?row+" "+w:w;if(ctx.measureText(test).width>maxWidth&&row){rows.push(row);row=w;}else row=test;}if(row)rows.push(row);return rows;}
  // En-tête
@@ -1344,12 +1344,15 @@ function exportA4Summary(){
  text("Article",margin,y,19,700,muted);text("Qté",margin+nameW+30,y,19,700,muted,"right");text("Total",W-margin,y,19,700,muted,"right");y+=18;rule(y);y+=28;
  const maxRows=18;const rows=items.slice(0,maxRows);
  for(const it of rows){
-  const nameRows=wrap(it.name||"Article",nameW-12,22,600);
-  const rowH=Math.max(42,nameRows.length*27+10);
+  let displayName=String(it.name||"Article").trim();
+  // Retire quelques artefacts OCR isolés vus sur les tickets de fromagerie.
+  displayName=displayName.replace(/^(?:f|NM)\s+(?=BEAUFORT\b)/i,"");
+  const nameRows=wrap(displayName,nameW-12,22,600);
+  const rowH=Math.max(46,nameRows.length*29+12);
   nameRows.forEach((r,j)=>text(r,margin,y+j*27,22,600));
   text(String(+it.qty||0),margin+nameW+30,y,22,400,ink,"right");
   text(euro((+it.qty||0)*(+it.price||0)),W-margin,y,22,600,ink,"right");
-  y+=rowH;rule(y-8);
+  y+=rowH;
  }
  if(items.length>maxRows){y+=6;text(`… et ${items.length-maxRows} autre(s) ligne(s)`,margin,y,20,400,muted);y+=30;}
  y+=8;text("TOTAL ARTICLES",margin,y,25,700);text(euro(total),W-margin,y,27,800,ink,"right");y+=24;
@@ -1379,13 +1382,13 @@ function exportA4Summary(){
   }
  }
  // Pied de page / ajustement si contenu long
- const footer="Généré depuis Note V10.5 Vision";
+ const footer="Généré depuis Note V10.6 Vision";
  text(footer,margin,H-48,17,400,muted);
  text("Résumé à vérifier avant règlement",W-margin,H-48,17,500,muted,"right");
  c.toBlob(blob=>{
   if(!blob){alert("Impossible de créer l’image. Essaie à nouveau.");return;}
   const url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="resume-ticket-"+date.toISOString().slice(0,10)+".png";
+  a.href=url;a.download="resume-ticket-v10.6-"+date.toISOString().slice(0,10)+".png";
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  },"image/png");
 }
