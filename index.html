@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V10.4 Vision</title>
+<title>🛒 Liste de courses OCR — V10.5 Vision</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V10.4 Vision</span></h1>
+<h1>📝 Note <span class="small">V10.5 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -1112,7 +1112,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V10.4 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V10.5 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
@@ -1273,10 +1273,11 @@ function renderTabs(root){
  if(people.length)root.insertAdjacentHTML("beforeend",`<div class="small" style="margin:4px 2px 0">Astuce : double-tape un onglet pour supprimer cette personne (les articles repassent en "Non assigné").</div>`);
  let toolbar=document.createElement("div");
  toolbar.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px";
- toolbar.innerHTML=`<button class="btn secondary" id="tbClear">🗑️ Effacer la liste</button><button class="btn secondary" id="tbAdd">➕ Ajouter</button><button class="btn secondary" id="tbRemember">💾 Retenir les corrections</button>`;
+ toolbar.innerHTML=`<button class="btn secondary" id="tbClear">🗑️ Effacer la liste</button><button class="btn secondary" id="tbAdd">➕ Ajouter</button><button class="btn secondary" id="tbRemember">💾 Retenir les corrections</button><button class="btn" id="tbExportA4">🖼️ Résumé A4 (PNG)</button>`;
  toolbar.querySelector("#tbRemember").onclick=rememberAllCurrent;
  toolbar.querySelector("#tbClear").onclick=clearList;
  toolbar.querySelector("#tbAdd").onclick=openAddForm;
+ toolbar.querySelector("#tbExportA4").onclick=exportA4Summary;
  root.append(toolbar);
 }
 function rememberAllCurrent(){
@@ -1305,6 +1306,90 @@ function exportData(){
  document.body.append(a);a.click();a.remove();
  URL.revokeObjectURL(url);
 }
+function exportA4Summary(){
+ if(!items.length){alert("Aucun article à exporter.");return;}
+ const W=1240,H=1754,scale=1;
+ const c=document.createElement("canvas");c.width=W;c.height=H;
+ const ctx=c.getContext("2d");
+ const ink="#202124",muted="#62666b",line="#d9dde2",soft="#f3f5f7",accent="#202124";
+ ctx.fillStyle="#ffffff";ctx.fillRect(0,0,W,H);
+ const margin=82,contentW=W-margin*2;let y=86;
+ const euro=n=>(Number(n||0)).toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
+ const totalCents=items.reduce((s,i)=>s+Math.round((+i.qty||0)*(+i.price||0)*100),0);
+ const total=totalCents/100;
+ const date=new Date();
+ const dateLabel=date.toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"});
+ function text(t,x,yy,size=30,weight=400,color=ink,align="left"){
+  ctx.font=`${weight} ${size}px system-ui, sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(String(t),x,yy);
+ }
+ function rule(yy){ctx.strokeStyle=line;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(margin,yy);ctx.lineTo(W-margin,yy);ctx.stroke();}
+ function section(title){y+=24;text(title,margin,y,31,700);y+=22;rule(y);y+=30;}
+ function wrap(str,maxWidth,size=24,weight=400){ctx.font=`${weight} ${size}px system-ui, sans-serif`;let words=String(str).split(/\s+/),rows=[],row="";for(const w of words){const test=row?row+" "+w:w;if(ctx.measureText(test).width>maxWidth&&row){rows.push(row);row=w;}else row=test;}if(row)rows.push(row);return rows;}
+ // En-tête
+ ctx.fillStyle=accent;ctx.fillRect(0,0,W,18);
+ text("RÉSUMÉ DU TICKET",margin,y,48,800);y+=48;
+ text(mode==="courses"?"Courses":mode==="restaurant"?"Restaurant":"Achats",margin,y,25,500,muted);
+ text(dateLabel,W-margin,y,22,400,muted,"right");y+=34;rule(y);y+=38;
+ // Totaux
+ ctx.fillStyle=soft;ctx.fillRect(margin,y,contentW,174);
+ text("TOTAL DES ARTICLES",margin+28,y+48,22,700,muted);
+ text(euro(total),W-margin-28,y+104,54,800,ink,"right");
+ if(lastTicketSubtotal!=null)text("Sous-total ticket : "+euro(lastTicketSubtotal),margin+28,y+143,22,500,muted);
+ if(lastTicketDiscount!=null)text("Remises : −"+euro(lastTicketDiscount),W-margin-28,y+143,22,600,muted,"right");
+ if(lastTicketTotal!=null)text("Total payé : "+euro(lastTicketTotal),margin+28,y+174+34,25,700,ink);
+ y+=225;
+ // Détail articles
+ section("DÉTAIL DES ARTICLES");
+ const nameW=contentW-330;
+ text("Article",margin,y,19,700,muted);text("Qté",margin+nameW+30,y,19,700,muted,"right");text("Total",W-margin,y,19,700,muted,"right");y+=18;rule(y);y+=28;
+ const maxRows=18;const rows=items.slice(0,maxRows);
+ for(const it of rows){
+  const nameRows=wrap(it.name||"Article",nameW-12,22,600);
+  const rowH=Math.max(42,nameRows.length*27+10);
+  nameRows.forEach((r,j)=>text(r,margin,y+j*27,22,600));
+  text(String(+it.qty||0),margin+nameW+30,y,22,400,ink,"right");
+  text(euro((+it.qty||0)*(+it.price||0)),W-margin,y,22,600,ink,"right");
+  y+=rowH;rule(y-8);
+ }
+ if(items.length>maxRows){y+=6;text(`… et ${items.length-maxRows} autre(s) ligne(s)`,margin,y,20,400,muted);y+=30;}
+ y+=8;text("TOTAL ARTICLES",margin,y,25,700);text(euro(total),W-margin,y,27,800,ink,"right");y+=24;
+ // Répartition et dettes
+ let byPerson={};
+ items.forEach(it=>{
+  const cents=Math.round((+it.qty||0)*(+it.price||0)*100);
+  const plist=(it.persons&&it.persons.length)?it.persons:["Non assigné"];
+  const base=Math.floor(cents/plist.length),rem=cents-base*plist.length;
+  plist.forEach((name,index)=>{byPerson[name]=(byPerson[name]||0)+base+(index<rem?1:0);});
+ });
+ const personRows=Object.entries(byPerson).sort((a,b)=>b[1]-a[1]);
+ if(personRows.length){
+  section("PART DE CHACUN");
+  personRows.forEach(([name,cents])=>{text(name,margin,y,23,600);text(euro(cents/100),W-margin,y,23,700,ink,"right");y+=39;});
+  if(payer&&people.includes(payer)){
+   y+=8;rule(y);y+=42;text("REMBOURSEMENTS",margin,y,28,800);y+=42;
+   const debts=personRows.filter(([name,cents])=>name!==payer&&name!=="Non assigné"&&cents>0);
+   if(debts.length){
+    debts.forEach(([name,cents])=>{text(name+" doit à "+payer,margin,y,23,600);text(euro(cents/100),W-margin,y,24,800,ink,"right");y+=42;});
+    const recovered=debts.reduce((sum,row)=>sum+row[1],0);
+    y+=2;text(payer+" a avancé "+euro(total)+" · sa part : "+euro((byPerson[payer]||0)/100),margin,y,18,400,muted);y+=28;
+   }else{text("Aucun remboursement à effectuer.",margin,y,22,500,muted);y+=36;}
+   if((byPerson["Non assigné"]||0)>0){text("Attention : articles non attribués : "+euro(byPerson["Non assigné"]/100),margin,y,19,600,"#9a5b00");y+=30;}
+  }else{
+   y+=8;text("Choisir la personne qui a payé dans l’application pour afficher les remboursements.",margin,y,19,400,muted);y+=30;
+  }
+ }
+ // Pied de page / ajustement si contenu long
+ const footer="Généré depuis Note V10.5 Vision";
+ text(footer,margin,H-48,17,400,muted);
+ text("Résumé à vérifier avant règlement",W-margin,H-48,17,500,muted,"right");
+ c.toBlob(blob=>{
+  if(!blob){alert("Impossible de créer l’image. Essaie à nouveau.");return;}
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="resume-ticket-"+date.toISOString().slice(0,10)+".png";
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ },"image/png");
+}
+
 function importData(file){
  let reader=new FileReader();
  reader.onload=()=>{
