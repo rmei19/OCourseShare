@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V10.2 Vision</span></h1>
+<h1>📝 Note <span class="small">V10.3 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -719,7 +719,55 @@ function parseTicketV92Receipt(text){
    itemCount:out.length};
 }
 
+
+// V10.3 — tickets de fromagerie / produits pesés : le libellé est sur
+// une ligne, puis la pesée, le prix au kg et le montant sur la suivante.
+// On associe ces deux lignes et on recalcule le montant depuis kg × €/kg
+// lorsque le montant OCR est incohérent (ex. 56,61 au lieu de 6,61).
+function parseWeightReceiptV103(text){
+ const lines=String(text).split(/\n/).map(x=>x.replace(/\s+/g," ").trim()).filter(Boolean);
+ const totalCandidates=[];
+ for(const line of lines){
+   let m=line.match(/(?:net\s*[àa]\s*payer|total\s*r[eè]glement|carte\s*bancaire)\D{0,30}(\d{1,4}[,.]\d{2})\s*€?/i);
+   if(m)totalCandidates.push({v:Number(m[1].replace(',','.')),rank:/net\s*[àa]\s*payer/i.test(line)?3:/total\s*r[eè]glement/i.test(line)?2:1});
+ }
+ totalCandidates.sort((a,b)=>b.rank-a.rank);
+ const total=totalCandidates[0]?.v??null;
+ const out=[];
+ for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   const wm=line.match(/(\d+[,.]\d+)\s*kg\s*[x×]\s*(\d+[,.]\d+)\s*€?\s*\/\s*kg\s*(\d{1,4}[,.]\d{2,3})\s*€?/i);
+   if(!wm)continue;
+   // Le nom est normalement sur la ligne immédiatement précédente.
+   let nameLine='';
+   for(let j=i-1;j>=Math.max(0,i-2);j--){
+     const candidate=lines[j];
+     if(/\b(?:beaufort|comt[eé]|tomme|fromage|raclette|abondance|reblochon|emmental|gruy[eè]re)\b/i.test(candidate)) {nameLine=candidate;break;}
+   }
+   if(!nameLine)continue;
+   let name=nameLine.replace(/^[^A-Za-zÀ-ÿ]*/, '').replace(/\s+/g,' ').trim();
+   if(name.length<4||badName(name))continue;
+   const weight=Number(wm[1].replace(',','.'));
+   const unit=Number(wm[2].replace(',','.'));
+   const printed=Number(wm[3].replace(',','.'));
+   const calculated=Math.round(weight*unit*100)/100;
+   // Le calcul poids × prix/kg est la source de contrôle : il corrige
+   // uniquement les erreurs OCR manifestes, sans forcer le total général.
+   const amount=Math.abs(printed-calculated)>0.03?calculated:printed;
+   name=applyLearnedCorrection(name);
+   out.push({id:idSeq++,name,qty:1,price:amount,
+     cat:applyLearnedCategory(name)||category(name),done:false,person:null,
+     _v92Receipt:true,_weight:weight,_unitPrice:unit,
+     _computedAmount:Math.abs(printed-calculated)>0.03});
+ }
+ if(out.length<2||total==null)return null;
+ const sum=out.reduce((a,x)=>a+x.price,0);
+ return {out,total,delta:Math.abs(sum-total),warnings:Math.abs(sum-total)>.06?[`Somme des produits pesés ${sum.toFixed(2)} € ≠ total payé ${total.toFixed(2)} €`]:[],itemCount:out.length};
+}
+
 function parseTicketV86(text){
+ const weightedV103=parseWeightReceiptV103(text);
+ if(weightedV103)return weightedV103;
  const receiptV92=parseTicketV92Receipt(text);
  if(receiptV92)return receiptV92;
  let lines=text.split(/\n/).map(l=>l.replace(/\s+/g," ").trim()).filter(Boolean);
@@ -1060,7 +1108,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V10.2 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V10.3 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
