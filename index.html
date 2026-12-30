@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V10.7 Vision</title>
+<title>🛒 Liste de courses OCR — V10.9 Vision</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V10.7 Vision</span></h1>
+<h1>📝 Note <span class="small">V10.9 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -130,7 +130,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 <script>
 /* ===================== Catégories (par mode) ===================== */
 const catColors={
-"Fruits & légumes":"#5cb85c","Viande & poisson":"#d9534f","Produits laitiers":"#f0ad4e","Épicerie":"#8e6cbf",
+"Fruits & légumes":"#5cb85c","Viande & poisson":"#d9534f","Produits laitiers":"#f0ad4e","Épicerie":"#8e6cbf","Boulangerie":"#b88a55","Épicerie sucrée":"#a47ac0","Équipement":"#64748b",
 "Snacks & apéritif":"#e0894a","Boissons":"#5bc0de","Alcool":"#a8325e","Entretien":"#4a7fc1","Hygiène":"#3fb0a3","Surgelés":"#4aa3c1",
 "Entrées":"#e0894a","Plats":"#d9534f","Desserts":"#f0ad4e","Café/Digestif":"#8e6cbf","Service/Extras":"#4a7fc1",
 "Alimentation":"#d9534f","Services":"#4a7fc1","Général":"#8e6cbf",
@@ -142,16 +142,19 @@ const catsByMode={
  // premier, pour éviter par ex. qu'un paquet de chips "saveur œuf" (huevo)
  // ne finisse classé dans Produits laitiers.
  courses:{
-"Snacks & apéritif":["lacasitos","almendra","almendras","fruto seco","frutos secos","cacahuete","patat","chips","frit","frita","fritas","aperitivo","snack"],
+"Snacks & apéritif":["lacasitos","almendra","almendras","amande","pate amande","fruto seco","frutos secos","cacahuete","patat","chips","frit","frita","fritas","aperitivo","snack","kinder"],
 "Alcool":["vino","vin","cerveza","biere","bière","cava","champagne","whisky","ron","vodka","ginebra","licor",
  "mahou","estrella","cruzcampo","alhambra","heineken","amstel","celeste","cubillas","madremia","roble","crianza","reserva","duero","ribera","rioja","toro","tempranillo","garnacha","albarino"],
-"Fruits & légumes":["pomme","pommes","banane","bananes","tomate","tomates","salade","carotte","carottes","oignon","ail","courgette","poivron","pomme de terre","champignon","fruit","legume","legumes","concombre","kiwi","citron","orange","poire","raisin","fraise","peche","abricot","melon","pasteque","avocat","poireau","brocoli","chou","epinard","haricot vert","radis"],
-"Viande & poisson":["poulet","pollo","boeuf","bœuf","ternera","porc","cerdo","costilla","jambon","jamon","steak","viande","carne","poisson","pescado","saumon","salmon","thon","atun"],
-"Produits laitiers":["lait","leche","beurre","mantequilla","fromage","queso","yaourt","yogur","creme fraiche","crema","oeuf","huevo","nata","camembert","mozzarella","babybel","brie","gouda","edam","cheddar","emmental","beaufort","comte","roquefort","feta","parmesan","rape","creme dessert","cremeux","yop","danone","activia"],
-"Épicerie":["pates","pasta","riz","arroz","farine","harina","sucre","azucar","sel","huile","aceite","vinaigre","conserve","sauce","cafe","the","cereales","pain","pan","biscotte","chocolat"],
+"Fruits & légumes":["pomme","pommes","banane","bananes","tomate","tomates","salade","carotte","carottes","oignon","otgnon","ail","courgette","poivron","pomme de terre","champignon","fruit","legume","legumes","concombre","kiwi","kivi","citron","orange","poire","raisin","fraise","peche","abricot","melon","pasteque","avocat","poireau","brocoli","chou","epinard","haricot vert","radis","navet","romanesco"],
+"Viande & poisson":["poulet","pollo","boeuf","bœuf","ternera","porc","cerdo","costilla","jambon","jamon","steak","viande","carne","poisson","pescado","saumon","salmon","thon","atun","filet","maquereau","maox","sardine","diot","saucisse","charcuterie","allumette"],
+"Produits laitiers":["lait","leche","beurre","mantequilla","fromage","queso","yaourt","yogur","creme fraiche","creme","crem","crema","oeuf","oeufs","deufs","huevo","nata","camembert","mozzarella","babybel","brie","gouda","edam","cheddar","emmental","beaufort","comte","roquefort","feta","parmesan","rape","creme dessert","cremeux","yop","danone","activia"],
+"Boulangerie":["pain","pan","boulangerie","seigle","baguette","brioche"],
+"Épicerie sucrée":["muesli","chia","cacao","cacao","chocolat","poudre cho","cereales"],
+"Épicerie":["pates","pasta","riz","arroz","farine","harina","sucre","azucar","sel","huile","aceite","vinaigre","conserve","sauce","cafe","the","lentille","legumineuse","pois chiche","haricot sec"],
+"Équipement":["recharge co2","recharge coz","coz coc","sodastream","sodastrean","cartouche co2"],
 "Boissons":["eau","agua","jus","zumo","soda","refresco","batido","cola"],
-"Entretien":["lessive","vaisselle","eponge","nettoyant","papier toilette","sac poubelle","detergente","lavavajillas"],
-"Hygiène":["savon","jabon","shampoing","shampooing","champu","dentifrice","dentifrico","deodorant","desodorante"],
+"Entretien":["lessive","vaisselle","eponge","nettoyant","papier toilette","sac poubelle","detergente","lavavajillas","gel lau","gellau","gel lav","gel cuisine","recharge lav"],
+"Hygiène":["savon","jabon","shampoing","shampooing","champu","dentifrice","dentifrico","deodorant","desodorante","gel douche"],
 "Surgelés":["surgele","surgeles","congelado","helado","glace"]
  },
  // Ticket de bar/restaurant : catégories par temps du repas.
@@ -263,7 +266,16 @@ function visibleItems(){return activeTab==="Tous"?items:items.filter(i=>(i.perso
 function itemShare(i,person){let n=(i.persons||[]).length;if(!n)return 0;return (i.qty||0)*(i.price||0)/n}
 
 function norm(s){return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim()}
-function category(s){let x=norm(s);for(const[c,w]of Object.entries(cats))if(w.some(a=>x.includes(norm(a))))return c;return"Autres"}
+function category(s){
+ let x=norm(s);
+ for(const[c,w]of Object.entries(cats))if(w.some(a=>{
+  const k=norm(a);if(!k)return false;
+  // Les mots-clés très courts doivent être des mots entiers : « ron » ne
+  // doit pas classer « navet rond » en alcool, ni « thé » des mots voisins.
+  return k.length<=3?new RegExp("(?:^| )"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?: |$)").test(x):x.includes(k);
+ }))return c;
+ return"Autres";
+}
 function bigrams(s){let x=norm(s).replace(/ /g,"");let b=new Set();for(let i=0;i<x.length-1;i++)b.add(x.slice(i,i+2));return b}
 function diceSim(a,b){let A=bigrams(a),B=bigrams(b);if(!A.size||!B.size)return 0;let n=0;A.forEach(x=>B.has(x)&&n++);return 2*n/(A.size+B.size)}
 const FILLER_WORDS=new Set(["menu","enfant","grand","petit","moyen","formule","plat","boisson","dessert","entree","entrada","sirop","verre","assiette","portion","the","les","des","aux","pour","avec","sans","gramme","grammes"]);
@@ -1068,26 +1080,28 @@ parseTicket=function(text){
  return french||parseTicketV95Previous(text);
 };
 
-/* V10.7 — tickets de supermarché à rubriques et lignes de conditionnement.
+/* V10.9 — tickets de supermarché à rubriques et lignes de conditionnement.
    Les rubriques ne sont pas des produits ; une ligne "n x PU montant" complète
    le produit précédent. Les remises de lots et bons immédiats sont comptés
    séparément et ne sont jamais injectés dans la liste des articles. */
 function parseTicketV107Supermarket(text){
  const lines=String(text||'').split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
  const normalized=lines.map(norm);
- if(!/\bremises? lots\b/.test(normalized.join(' ')) || !/\b(?:reste a payer|total articles?)\b/.test(normalized.join(' ')))return null;
+ // Tolère les confusions OCR fréquentes : « Renises lots » pour « Remises lots » et « Tota) » pour « Total ».
+ const all=normalized.join(' ');
+ if(!/\br[eé]n?m?i?s?e?s? lots\b/.test(all) || !/\b(?:reste a payer|tota?l?\s*\d+\s*articles?)\b/.test(all))return null;
  const money=/(-?)\s*(\d{1,4})\s*[,\.]\s*(\d{2})/g;
  const tailMoney=line=>{let m,found=null;while((m=money.exec(line))!==null)found={value:(m[1]?-1:1)*(+m[2]+(+m[3])/100),index:m.index};money.lastIndex=0;return found;};
  const out=[];let pending=null,lotDiscount=0,bon=0,printedArticlesTotal=null,total=null;
  for(let i=0;i<lines.length;i++){
   const line=lines[i],x=normalized[i];
-  if(/\bremises? lots\b/.test(x)){const a=tailMoney(line);if(a)lotDiscount=Math.abs(a.value);continue;}
-  if(/\bbon immediat\b/.test(x)){const a=tailMoney(line);if(a)bon=Math.abs(a.value);continue;}
+  if(/\br[eé]n?m?i?s?e?s? lots\b/.test(x)){const a=tailMoney(line);if(a)lotDiscount=Math.abs(a.value);continue;}
+  if(/\bbon\s+(?:immediat|innediat|imed[i1]at)\b/.test(x)){const a=tailMoney(line);if(a)bon=Math.abs(a.value);continue;}
   if(/\b(?:reste a payer|cb|carte bancaire)\b/.test(x)){const a=tailMoney(line);if(a&&(/\breste a payer\b/.test(x)||total==null))total=Math.abs(a.value);continue;}
   if(/\b(?:total|tota)\s*\d+\s*articles?\b/.test(x)){const a=tailMoney(line);if(a)printedArticlesTotal=Math.abs(a.value);continue;}
   if(/^\s*(?:>>|>)/.test(line)||/^(?:epicerie|conserves|eaux|parfumerie|charcuterie|fromages|cremerie|fruits|legumes|boulangerie|pem|ecom|total|bons de reduction)\b/.test(x))continue;
   // Ligne de conditionnement imprimée sous le libellé : "3 x 3,64 10,92".
-  const detail=line.match(/^\s*(\d{1,2})\s*[x×]\s*(\d{1,4}[,.]\d{1,2})\s*€?\s+(\d{1,4}[,.]\d{2})\s*€?\s*$/i);
+  const detail=line.match(/^\s*(\d{1,2})\s*[x×]\s*(\d{1,4}[,.]\d{1,2})\s*€?\s+(\d{1,4}[,.]\d{2})\s*€?(?:\s+[^\d].*)?$/i);
   if(detail&&pending){
    const qty=Math.max(1,Math.min(99,+detail[1]));
    const unit=+(detail[2].replace(',','.'));const amount=+(detail[3].replace(',','.'));
@@ -1118,7 +1132,7 @@ function parseTicketV107Supermarket(text){
  if(bon)warnings.push(`Bon immédiat : ${bon.toFixed(2)} €`);
  const discount=+(lotDiscount+bon).toFixed(2);
  if(Math.abs(sum-discount-total)>.06)warnings.push(`Écart de réconciliation : ${(sum-discount-total).toFixed(2)} €`);
- return {out,total,subtotal:sum,discount,delta:0,warnings,itemCount:out.reduce((s,p)=>s+p.qty,0)};
+ return {out,total,subtotal:sum,discount,delta:0,warnings,itemCount:out.reduce((s,p)=>s+p.qty,0),kind:"supermarket"};
 }
 const parseTicketV106Previous=parseTicket;
 parseTicket=function(text){return parseTicketV107Supermarket(text)||parseTicketV106Previous(text)};
@@ -1163,11 +1177,21 @@ function detectAndParse(text){
 let lastAnalysisSource="Aucune analyse effectuée pour l'instant";
 function parseText(){
  const text=document.querySelector("#raw").value;
+ // A receipt with a lot-discount summary and a payable balance is a retail
+ // supermarket receipt: switch to Courses before assigning categories.
+ const retailHint=/(?:remises|renises)\s+lots/.test(norm(text)) && /(?:reste a payer|bon immediat|total \d+ articles)/.test(norm(text));
+ if(retailHint && mode!=="courses"){
+  mode="courses";cats=catsByMode.courses;localStorage.setItem("courses6_mode",mode);
+ }
  const r=detectAndParse(text);
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
- items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V10.7 Vision (sans IA)";
+ items=[];
+ // On a receipt, each printed line is a distinct purchase. Similar names are
+ // not proof of identity (coconut milk vs coconut cream, two different creams).
+ if(ticket)items.push(...r.out);else mergeNew(r.out);
+ save();render();
+ lastAnalysisSource="Analyse locale V10.9 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
@@ -1437,7 +1461,7 @@ function exportA4Summary(){
   }
  }
  // Pied de page / ajustement si contenu long
- const footer="Généré depuis Note V10.7 Vision";
+ const footer="Généré depuis Note V10.9 Vision";
  text(footer,margin,H-48,17,400,muted);
  text("Résumé à vérifier avant règlement",W-margin,H-48,17,500,muted,"right");
  c.toBlob(blob=>{
