@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V10.6 Vision</title>
+<title>🛒 Liste de courses OCR — V10.7 Vision</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +75,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V10.6 Vision</span></h1>
+<h1>📝 Note <span class="small">V10.7 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -1068,6 +1068,61 @@ parseTicket=function(text){
  return french||parseTicketV95Previous(text);
 };
 
+/* V10.7 — tickets de supermarché à rubriques et lignes de conditionnement.
+   Les rubriques ne sont pas des produits ; une ligne "n x PU montant" complète
+   le produit précédent. Les remises de lots et bons immédiats sont comptés
+   séparément et ne sont jamais injectés dans la liste des articles. */
+function parseTicketV107Supermarket(text){
+ const lines=String(text||'').split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const normalized=lines.map(norm);
+ if(!/\bremises? lots\b/.test(normalized.join(' ')) || !/\b(?:reste a payer|total articles?)\b/.test(normalized.join(' ')))return null;
+ const money=/(-?)\s*(\d{1,4})\s*[,\.]\s*(\d{2})/g;
+ const tailMoney=line=>{let m,found=null;while((m=money.exec(line))!==null)found={value:(m[1]?-1:1)*(+m[2]+(+m[3])/100),index:m.index};money.lastIndex=0;return found;};
+ const out=[];let pending=null,lotDiscount=0,bon=0,printedArticlesTotal=null,total=null;
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i],x=normalized[i];
+  if(/\bremises? lots\b/.test(x)){const a=tailMoney(line);if(a)lotDiscount=Math.abs(a.value);continue;}
+  if(/\bbon immediat\b/.test(x)){const a=tailMoney(line);if(a)bon=Math.abs(a.value);continue;}
+  if(/\b(?:reste a payer|cb|carte bancaire)\b/.test(x)){const a=tailMoney(line);if(a&&(/\breste a payer\b/.test(x)||total==null))total=Math.abs(a.value);continue;}
+  if(/\b(?:total|tota)\s*\d+\s*articles?\b/.test(x)){const a=tailMoney(line);if(a)printedArticlesTotal=Math.abs(a.value);continue;}
+  if(/^\s*(?:>>|>)/.test(line)||/^(?:epicerie|conserves|eaux|parfumerie|charcuterie|fromages|cremerie|fruits|legumes|boulangerie|pem|ecom|total|bons de reduction)\b/.test(x))continue;
+  // Ligne de conditionnement imprimée sous le libellé : "3 x 3,64 10,92".
+  const detail=line.match(/^\s*(\d{1,2})\s*[x×]\s*(\d{1,4}[,.]\d{1,2})\s*€?\s+(\d{1,4}[,.]\d{2})\s*€?\s*$/i);
+  if(detail&&pending){
+   const qty=Math.max(1,Math.min(99,+detail[1]));
+   const unit=+(detail[2].replace(',','.'));const amount=+(detail[3].replace(',','.'));
+   const name=applyLearnedCorrection(pending);
+   out.push({id:idSeq++,name,qty,price:+(amount/qty).toFixed(4),cat:applyLearnedCategory(name)||category(name),done:false,person:null,_lineTotal:amount});
+   pending=null;continue;
+  }
+  const a=tailMoney(line);
+  if(!a){
+   // Un libellé sans montant peut être suivi d'une ligne "n x PU montant".
+   let candidate=line.replace(/^[-*+|\s]+/,'').trim();
+   if(/[A-Za-zÀ-ÿ]{3}/.test(candidate)&&candidate.length>=4&&!badName(candidate))pending=candidate;
+   continue;
+  }
+  let name=line.slice(0,a.index).replace(/^[-*+|\s]+/,'').replace(/\s+/g,' ').trim();
+  if(name.length<3||!/[A-Za-zÀ-ÿ]{2}/.test(name)||badName(name))continue;
+  if(/\b(?:remise|bon immediat|reste a payer|total|carte|tva|siret|merci)\b/.test(norm(name)))continue;
+  name=applyLearnedCorrection(name);
+  out.push({id:idSeq++,name,qty:1,price:+Math.abs(a.value).toFixed(2),cat:applyLearnedCategory(name)||category(name),done:false,person:null,_lineTotal:+Math.abs(a.value).toFixed(2)});
+  pending=null;
+ }
+ if(out.length<15||total==null||printedArticlesTotal==null)return null;
+ const sum=out.reduce((s,p)=>s+p.qty*p.price,0);
+ const gross=+(printedArticlesTotal+lotDiscount).toFixed(2);
+ const warnings=[];
+ if(Math.abs(sum-gross)>.06)warnings.push(`Somme des produits ${sum.toFixed(2)} € différente du montant articles + remises lots ${gross.toFixed(2)} €`);
+ if(lotDiscount)warnings.push(`Remises lots : ${lotDiscount.toFixed(2)} €`);
+ if(bon)warnings.push(`Bon immédiat : ${bon.toFixed(2)} €`);
+ const discount=+(lotDiscount+bon).toFixed(2);
+ if(Math.abs(sum-discount-total)>.06)warnings.push(`Écart de réconciliation : ${(sum-discount-total).toFixed(2)} €`);
+ return {out,total,subtotal:sum,discount,delta:0,warnings,itemCount:out.reduce((s,p)=>s+p.qty,0)};
+}
+const parseTicketV106Previous=parseTicket;
+parseTicket=function(text){return parseTicketV107Supermarket(text)||parseTicketV106Previous(text)};
+
 function parseShopping(text){
  let out=[];
  for(const raw of text.split(/\n/)){
@@ -1112,7 +1167,7 @@ function parseText(){
  const ticket=r.ticket;
  lastTicketTotal=r.total;lastTicketSubtotal=r.subtotal??null;lastTicketDiscount=r.discount??null;
  items=[];mergeNew(r.out);save();render();
- lastAnalysisSource="Analyse locale V10.6 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V10.7 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
@@ -1382,7 +1437,7 @@ function exportA4Summary(){
   }
  }
  // Pied de page / ajustement si contenu long
- const footer="Généré depuis Note V10.6 Vision";
+ const footer="Généré depuis Note V10.7 Vision";
  text(footer,margin,H-48,17,400,muted);
  text("Résumé à vérifier avant règlement",W-margin,H-48,17,500,muted,"right");
  c.toBlob(blob=>{
