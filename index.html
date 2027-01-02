@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f5">
-<title>🛒 Liste de courses OCR — V10.9 Vision</title>
+<title>🛒 Liste de courses OCR — V11.3 Vision</title>
+<!-- V11.0: parseur Lidl à colonnes, promotions associées et arbitrage IA/local -->
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}h1{font-size:1.4rem;margin:4px 0 12px}
@@ -75,7 +76,7 @@ table.sum tr.grand td{font-weight:700;border-top:2px solid #ccc;border-bottom:no
 </head>
 <body>
 <main>
-<h1>📝 Note <span class="small">V10.9 Vision</span></h1>
+<h1>📝 Note <span class="small">V11.3 Vision</span></h1>
 <div class="tabs" id="modeTabs" style="margin-top:0"></div>
 
 <div class="box">
@@ -1167,12 +1168,84 @@ function mergeNew(arr){
   } else items.push(p);
  }
 }
+/* V11.0 — tickets Lidl à colonnes P.U. / Qté / EUR + remises nominatives.
+   Les montants des articles restent bruts ; les remises sont rattachées à la
+   ligne produit précédente et déduites uniquement du total net. */
+function parseLidlColumnReceipt(text){
+ const lines=String(text||"").split(/\n/).map(x=>x.replace(/\s+/g," ").trim()).filter(Boolean);
+ const normalized=lines.map(norm), all=normalized.join(" ");
+ const hasLidlLayout=/p u/.test(all)&&/nombre de lignes/.test(all)&&/a payer/.test(all);
+ if(!hasLidlLayout)return null;
+ const money=s=>{const m=String(s).match(/-?\d{1,4}[,.]\d{2}/);return m?Number(m[0].replace(',','.')):null;};
+ let printedLineCount=null,total=null,printedPromotion=null,ht=null;
+ for(let i=0;i<lines.length;i++){
+  const x=normalized[i],v=money(lines[i]);
+  if(/nombre de lignes/.test(x)){const m=lines[i].match(/(\d+)\s*$/);if(m)printedLineCount=+m[1];}
+  if(/a payer/.test(x)&&v!=null)total=Math.abs(v);
+  if(/total promotion/.test(x)&&v!=null)printedPromotion=Math.abs(v);
+  if(/\bht\b/.test(x)&&v!=null)ht=Math.abs(v);
+ }
+ const out=[];let last=null,discount=0;const warnings=[];
+ const excluded=/^(?:a payer|total|carte|tva|nombre de lignes|article|siret|merci|ticket de vente|total eligible)/;
+ for(const line of lines){
+  const x=norm(line);
+  if(/^rem\b/.test(x)){
+   const v=money(line);
+   if(v!=null&&last){last.promotion=+Math.abs(v).toFixed(2);last.promotion_label=line.replace(/[-+]?\s*\d+[,.]\d{2}.*$/,'').trim();discount+=Math.abs(v);}
+   else if(v!=null)warnings.push('Remise non associée : '+line);
+   continue;
+  }
+  if(excluded.test(x)||/\b(?:mont ttc|mont tva|total ht|taux)\b/.test(x))continue;
+  // Ignore VAT breakdown rows, including OCR-damaged percentage values.
+  if(/^\s*[ab]\s+/.test(line)&&/\d+[,.]\d{2}/.test(line))continue;
+  const firstNum=line.search(/\d/);
+  if(firstNum<3)continue;
+  const firstMoney=line.search(/\d{1,4}[,.]\d{2}/);
+  const nameEnd=firstMoney>=0?firstMoney:firstNum;
+  const name=line.slice(0,nameEnd).replace(/[|:;]+$/,'').trim();
+  if(name.length<3||!/[A-Za-zÀ-ÿ]{3}/.test(name)||badName(name))continue;
+  const tail=line.slice(firstNum);
+  const tokens=[...line.matchAll(/\d{1,4}[,.]\d{2}/g)];
+  let amount=tokens.length?Number(tokens[tokens.length-1][0].replace(',','.')):null;
+  if(amount==null){const compact=tail.match(/(?:^|\s)(\d{2})\d(\d{2})(?:\s|$)/);if(compact)amount=Number(compact[1]+'.'+compact[2]);}
+  if(amount==null||!Number.isFinite(amount)||amount<=0)continue;
+  const qtyRegion=firstMoney>=0?line.slice(firstMoney+1,tokens.length>1?tokens[tokens.length-1].index:firstMoney):tail;
+  let qtyMatches=[...qtyRegion.matchAll(/(?:^|\s)(\d{1,2})(?=\s|[.,])/g)];
+  if(!qtyMatches.length){const beforeMoney=firstMoney>=0?line.slice(0,firstMoney):'';qtyMatches=[...beforeMoney.matchAll(/(?:^|\s)(\d{1,2})(?=\s|$)/g)];}
+  let qty=qtyMatches.length?+qtyMatches[qtyMatches.length-1][1]:1;
+  const qtyDetected=qtyMatches.length>0;
+  if(qty<1||qty>99){qty=1;}
+  if(!qtyDetected)warnings.push(`Quantité non reconnue pour « ${name} » : 1 est provisoire, à vérifier sur le ticket.`);
+  // A damaged OCR amount must not be presented as a verified unit price.
+  const unit=+(amount/qty).toFixed(2);
+  const corrected=applyLearnedCorrection(name);
+  last={id:idSeq++,name:corrected,qty,price:unit,cat:applyLearnedCategory(corrected)||category(corrected),done:false,person:null,_lineTotal:amount,promotion:0};
+  out.push(last);
+ }
+ if(!out.length)return null;
+ const sum=+out.reduce((a,i)=>a+i._lineTotal,0).toFixed(2),calculatedDiscount=+discount.toFixed(2);
+ // Contrôle qualité : ne jamais inventer un prix ou une quantité pour forcer
+ // la réconciliation. Signaler les lignes OCR contenant des fragments suspects.
+ for(const item of out){
+  const rawLine=lines.find(l=>norm(l).includes(norm(item.name).slice(0,Math.min(10,norm(item.name).length))));
+  if(rawLine && /[A-Za-zÀ-ÿ]{1,3}\s+[A-Za-zÀ-ÿ]{1,3}/.test(rawLine.slice(rawLine.search(/\d/)<0?rawLine.length:rawLine.search(/\d/)))){
+   warnings.push(`Lecture incertaine pour « ${item.name} » : vérifier quantité et prix unitaire.`);
+  }
+ }
+ if(printedLineCount!=null&&printedLineCount!==out.length)warnings.push(`Le ticket annonce ${printedLineCount} lignes ; ${out.length} produits extraits.`);
+ if(printedPromotion!=null&&Math.abs(printedPromotion-calculatedDiscount)>.06)warnings.push(`Promotions détaillées ${calculatedDiscount.toFixed(2)} € différentes du total promotion imprimé ${printedPromotion.toFixed(2)} €.`);
+ if(total!=null&&Math.abs(sum-calculatedDiscount-total)>.06)warnings.push(`Écart de réconciliation : ${sum.toFixed(2)} € − ${calculatedDiscount.toFixed(2)} € ≠ ${total.toFixed(2)} € payé.`);
+ if(out.length===printedLineCount&&total!=null&&Math.abs(sum-calculatedDiscount-total)>.06)warnings.push('Au moins un montant de ligne semble mal reconnu par l’OCR : vérification manuelle nécessaire.');
+ return {out,total,subtotal:sum,discount:calculatedDiscount,delta:total==null?null:Math.abs(sum-calculatedDiscount-total),warnings,itemCount:out.reduce((a,i)=>a+i.qty,0),itemCountPrinted:printedLineCount,kind:'lidl-column'};
+}
+
 function detectAndParse(text){
  const priceLineCount=text.split(/\n/).filter(l=>extractPrice(l)).length;
  const keywordHit=/\b(total|iva|tarjet\w*|cambio|ambio|b\.?\s*imp|club de clientes|espece|espèce|ticket|kg)\b/i.test(text);
  const ticket=keywordHit||priceLineCount>=3;
- const r=ticket?parseTicket(text):parseShopping(text);
- return {out:r.out,total:r.total,subtotal:r.subtotal??null,discount:r.discount??null,ticket,delta:r.delta??null,warnings:r.warnings||[]};
+ const columnReceipt=parseLidlColumnReceipt(text);
+ const r=columnReceipt||(ticket?parseTicket(text):parseShopping(text));
+ return {out:r.out,total:r.total,subtotal:r.subtotal??null,discount:r.discount??null,ticket:ticket||!!columnReceipt,delta:r.delta??null,warnings:r.warnings||[],kind:r.kind??null,itemCountPrinted:r.itemCountPrinted??null};
 }
 let lastAnalysisSource="Aucune analyse effectuée pour l'instant";
 function parseText(){
@@ -1191,7 +1264,7 @@ function parseText(){
  // not proof of identity (coconut milk vs coconut cream, two different creams).
  if(ticket)items.push(...r.out);else mergeNew(r.out);
  save();render();
- lastAnalysisSource="Analyse locale V10.9 Vision (sans IA)";
+ lastAnalysisSource="Analyse locale V11.3 Vision (sans IA)";
  const sum=r.out.reduce((s,i)=>s+i.qty*i.price,0);
  document.querySelector("#status").textContent=ticket
    ? `${r.out.length} ligne(s) produit(s), ${r.out.reduce((s,i)=>s+i.qty,0)} article(s). ${r.subtotal!=null?"Sous-total attendu "+eur(r.subtotal)+" — calculé "+eur(sum)+" — payé "+eur(r.total):r.total!=null?"Total détecté "+eur(r.total):"Total non détecté."}${r.warnings&&r.warnings.length?" ⚠️ "+r.warnings.join(" ; "):""}`
@@ -1267,6 +1340,7 @@ function renderList(){
    let receiptFlag=i._included
      ? `<span class="small" style="margin-left:6px">🍽️ inclus dans le menu</span>`
      : (i._priceUnknown ? `<span class="small" style="margin-left:6px">⚠️ prix à vérifier</span>` : "");
+   if(i.promotion>0)receiptFlag+=`<span class="small" style="margin-left:6px">🏷️ remise associée : −${eur(i.promotion)}${i.promotion_label?" ("+esc(i.promotion_label)+")":""}</span>`;
    if(i._v92Receipt && i._weight!=null){
      receiptFlag+=`<span class="small" style="margin-left:6px">${i._weight.toLocaleString("fr-FR")} kg · ${i._unitPrice.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})} €/kg${i._computedAmount?" · montant recalculé":""}</span>`;
    }
@@ -1461,7 +1535,7 @@ function exportA4Summary(){
   }
  }
  // Pied de page / ajustement si contenu long
- const footer="Généré depuis Note V10.9 Vision";
+ const footer="Généré depuis Note V11.3 Vision";
  text(footer,margin,H-48,17,400,muted);
  text("Résumé à vérifier avant règlement",W-margin,H-48,17,500,muted,"right");
  c.toBlob(blob=>{
@@ -1941,6 +2015,7 @@ async function smartAnalyze(forceVision=false){
 
    // V9 Vision : l'IA propose, l'arbitre mathématique décide.
    const local=detectAndParse(text);
+   const localStrong=local.kind==="lidl-column" && local.out.length>0 && (local.itemCountPrinted==null || local.itemCountPrinted===local.out.length) && (local.total==null || local.delta==null || local.delta<=.06);
    let proposed=[];
    data.items.forEach(it=>{
      let name=(it.name||"").toString().trim(); if(!name||name.length<2)return;
@@ -1959,7 +2034,13 @@ async function smartAnalyze(forceVision=false){
    let aiBad = !proposed.length ||
      (referenceTotal!=null && Math.abs(aiSum-referenceTotal)>Math.max(.15,referenceTotal*.08)) ||
      proposed.some(i=>i.qty>99||i.price>5000);
-   if(aiBad && local.out.length){
+   if(localStrong){
+     // Le parseur de colonnes a identifié les 6 lignes, les quantités et les
+     // remises. L'IA ne doit pas remplacer cette extraction structurée.
+     items=[]; items.push(...local.out);
+     lastTicketTotal=local.total;lastTicketSubtotal=local.subtotal??null;lastTicketDiscount=local.discount??null;
+     st.textContent=`🛡️ Extraction locale structurée conservée : ${items.length} lignes produit(s), ${local.itemCount} article(s), remises ${eur(local.discount||0)}, payé ${eur(local.total)}. Résultat IA utilisé comme contrôle uniquement.`;
+   }else if(aiBad && local.out.length){
      items=[]; mergeNew(local.out);
      lastTicketTotal=local.total;lastTicketSubtotal=local.subtotal??null;lastTicketDiscount=local.discount??null;
      st.textContent=`🛡️ Résultat IA rejeté (incohérent : ${eur(aiSum)}). Analyse locale conservée : ${items.length} article(s)${local.total!=null?" — total "+eur(local.total):""}.`;
@@ -1969,7 +2050,7 @@ async function smartAnalyze(forceVision=false){
    }
    let added=items.length;
    let modelUsedRaw=data.model||chosenModel||"modèle inconnu";
-   lastAnalysisSource="IA — "+modelUsedRaw.replace("@cf/meta/","");
+   lastAnalysisSource=localStrong?"Analyse locale V11.3 — ticket à colonnes + contrôle IA":"IA — "+modelUsedRaw.replace("@cf/meta/","");
 
    save();render();
 
@@ -1980,7 +2061,7 @@ async function smartAnalyze(forceVision=false){
    if(conf!=null)msg+=` — confiance ${conf} %`;
    if(data.total!=null)msg+=` — total ${(+data.total).toFixed(2)} €`;
    if(warnings.length)msg+=` — ⚠️ ${warnings.length} point(s) à vérifier`;
-   if(!aiBad||!local.out.length)st.textContent=msg;
+   if(!localStrong && (!aiBad||!local.out.length))st.textContent=msg;
 
    let head=document.querySelector("#textToggle"),body=document.querySelector("#textBody");
    head.classList.add("closed");body.style.display="none";
